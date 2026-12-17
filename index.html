@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timetable Viewer</title>
+<meta name="claude:search" content="College timetable viewer web app. Choose a class or a teacher to see a Today view with the current lecture highlighted, or a Monday to Friday weekly grid, with search and a dark mode. Looks like a clean class schedule or school planner. Built as a Scrum mini project with sample data.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef2f7;--card:#fff;--ink:#14213d;--mute:#5b6679;--line:#d6dde8;--acc:#1f4fd8;--accink:#fff;--cs:80%;--cl:92%;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1622;--card:#182131;--ink:#e9eef8;--mute:#9fabc0;--line:#2a364b;--acc:#8fb0ff;--accink:#0f1622;--cs:32%;--cl:22%;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1622;--card:#182131;--ink:#e9eef8;--mute:#9fabc0;--line:#2a364b;--acc:#8fb0ff;--accink:#0f1622;--cs:32%;--cl:22%;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:18px 14px 28px}
+h1{margin:0;font-size:clamp(30px,7vw,44px);line-height:1;font-weight:800;letter-spacing:-.03em}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px}
+.top p{margin:6px 0 0;color:var(--mute)}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:8px 12px}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.controls select{flex:1 1 170px}.controls input{flex:2 1 200px}
+.tabs{display:inline-flex;gap:6px;margin-bottom:12px}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+[aria-pressed="true"]{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.pill.is-today{font-weight:700}
+.sum{margin:0 0 10px;color:var(--mute);font-weight:600}
+.row{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:center;margin-bottom:8px}
+.time{font-size:13px;color:var(--mute)}
+.row.lunch{color:var(--mute);font-style:italic;padding:2px 0}
+.cell{background:hsl(var(--h) var(--cs) var(--cl));border-left:4px solid hsl(var(--h) 60% 50%);border-radius:8px;padding:7px 10px;display:flex;flex-direction:column;gap:1px;font-size:14px;margin-bottom:4px}
+.cell b{font-weight:650}
+.cell span,.cell i{color:var(--mute);font-style:normal;font-size:12.5px}
+.dim{opacity:.22}
+.free{color:var(--mute);font-size:13px;padding:7px 10px;border:1px dashed var(--line);border-radius:8px}
+.row.now .cell,.row.now .free{outline:2px solid var(--acc)}
+.row.now .time strong{color:var(--acc)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px}
+.grid{border-collapse:separate;border-spacing:5px;min-width:700px;width:100%}
+.grid th{font-weight:600;font-size:13px;text-align:left;color:var(--mute);padding:4px;vertical-align:top;white-space:nowrap}
+.grid th.tcol{color:var(--acc)}
+.grid td{vertical-align:top;width:19%;padding:0}
+.grid td.lunch{text-align:center;color:var(--mute);font-style:italic;padding:2px}
+footer{margin-top:20px;color:var(--mute);font-size:13px}
+@media print{body{background:#fff;color:#000}.controls,.tabs,.pills,footer{display:none!important}#today{display:none!important}#week{display:block!important}.scroll{border:0;overflow:visible}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div><h1>Timetable</h1><p id="sub">Pick a class or a teacher.</p></div>
+    <button id="theme" type="button">Switch theme</button>
+  </div>
+  <div class="controls">
+    <select id="who" aria-label="Class or teacher"></select>
+    <input id="q" type="search" placeholder="Search subject, teacher or room" aria-label="Search">
+  </div>
+  <div class="tabs">
+    <button type="button" data-v="today" aria-pressed="true">Today</button>
+    <button type="button" data-v="week" aria-pressed="false">Week</button>
+  </div>
+  <div class="pills" id="pills"></div>
+  <section id="today" class="view"></section>
+  <section id="week" class="view" hidden></section>
+  <footer>Agile Timetable Viewer, mini project for Introduction to Agile Framework (IAF). Subject teacher: Prof. Ajinkya Gujarkar. Press Ctrl+P to print the weekly grid.</footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const DAYS=["Mon","Tue","Wed","Thu","Fri"],FULL=["Monday","Tuesday","Wednesday","Thursday","Friday"];
+const TIMES=["9:00–10:00","10:00–11:00","11:15–12:15","12:15–1:15","2:00–3:00","3:00–4:00"];
+const S=[540,600,675,735,840,900],E=[600,660,735,795,900,960];
+/* code: [subject name, teacher, colour hue] */
+const SUBJ={IAF:["Intro to Agile Framework","Prof. Ajinkya Gujarkar",250],DBMS:["Database Management Systems","Dr. S. R. Joshi",160],OS:["Operating Systems","Prof. N. D. Wagh",20],DM:["Discrete Mathematics","Ms. P. M. Ingle",300],WT:["Web Technologies","Prof. R. K. Bhosale",200],CN:["Computer Networks","Dr. V. A. Mundhe",45],SE:["Software Engineering","Prof. S. B. Kadam",340],AI:["Artificial Intelligence","Ms. P. M. Ingle",100],DBL:["DBMS Lab","Dr. S. R. Joshi",160],WTL:["Web Tech Lab","Prof. R. K. Bhosale",200],CNL:["CN Lab","Dr. V. A. Mundhe",45],SEL:["SE Lab","Prof. S. B. Kadam",340],PRJ:["Project Work","Dr. S. R. Joshi",120],MENS:["Mentoring Hour","Prof. N. D. Wagh",70],MENT:["Mentoring Hour","Prof. S. B. Kadam",70]};
+/* class: default room and one line per day (Mon to Fri), six periods each. "-" is a free period, CODE@Room overrides the room */
+const TT={
+"SY CSE-A":{room:"Room 204",days:["DBMS,DM,-,IAF@Room 206,DBL@Lab 3,DBL@Lab 3","OS,WT,DBMS,MENS,-,-","IAF,OS,DM@Room 206,-,WTL@Lab 5,WTL@Lab 5","WT,DBMS,OS,IAF,DM@Room 206,-","OS,DBMS,WT,IAF,-,-"]},
+"TY CSE-A":{room:"Room 312",days:["CN,SE,-,AI,CNL@Lab 6,CNL@Lab 6","WT,AI,SE,CN@Room 308,-,-","SE,CN,WT,-,SEL@Lab 6,SEL@Lab 6","AI,SE,CN,MENT@Room 308,-,-","WT,-,AI,-,PRJ@Lab 4,PRJ@Lab 4"]}
+};
+const slots=[];
+for(const c in TT)TT[c].days.forEach((s,d)=>s.split(",").forEach((x,p)=>{if(x!=="-"){const [code,r]=x.split("@");slots.push({c,d,p,code,room:r||TT[c].room})}}));
+const classes=Object.keys(TT),teachers=[...new Set(Object.values(SUBJ).map(v=>v[1]))].sort();
+let who=classes[0],view="today",q="";
+const wd=new Date().getDay(),todayIdx=wd>=1&&wd<=5?wd-1:-1;
+let sel=todayIdx<0?0:todayIdx;
+const isClass=()=>classes.includes(who);
+const at=(d,p)=>slots.filter(x=>x.d===d&&x.p===p&&(isClass()?x.c===who:SUBJ[x.code][1]===who));
+function cell(x){const [n,t,h]=SUBJ[x.code],sub=isClass()?t:x.c,hit=!q||(n+t+x.c+x.room).toLowerCase().includes(q);return `<div class="cell${hit?"":" dim"}" style="--h:${h}"><b>${n}</b><span>${sub}</span><i>${x.room}</i></div>`}
+const cells=(d,p)=>at(d,p).map(cell).join("")||'<div class="free">Free period</div>';
+const nowIdx=()=>{const n=new Date(),m=n.getHours()*60+n.getMinutes();return S.findIndex((s,i)=>m>=s&&m<E[i])};
+function renderToday(){
+  let n=0,h="";const ni=sel===todayIdx?nowIdx():-1;
+  for(let p=0;p<6;p++){
+    if(p===4)h+='<div class="row lunch"><div class="time">1:15–2:00</div><div>Lunch break</div></div>';
+    n+=at(sel,p).length;
+    h+=`<div class="row${p===ni?" now":""}"><div class="time">${TIMES[p]}${p===ni?"<br><strong>Now</strong>":""}</div><div>${cells(sel,p)}</div></div>`;
+  }
+  $("#today").innerHTML=`<p class="sum">${FULL[sel]}${sel===todayIdx?" (today)":""}, ${n} lecture${n===1?"":"s"}</p>`+h;
+}
+function renderWeek(){
+  let h='<div class="scroll"><table class="grid"><thead><tr><th></th>'+DAYS.map((d,i)=>`<th class="${i===todayIdx?"tcol":""}">${d}${i===todayIdx?" (today)":""}</th>`).join("")+"</tr></thead><tbody>";
+  for(let p=0;p<6;p++){
+    if(p===4)h+='<tr><th>1:15–2:00</th><td class="lunch" colspan="5">Lunch break</td></tr>';
+    h+=`<tr><th>${TIMES[p]}</th>`+DAYS.map((_,d)=>`<td>${cells(d,p)}</td>`).join("")+"</tr>";
+  }
+  $("#week").innerHTML=h+"</tbody></table></div>";
+}
+function render(){
+  $("#today").hidden=view!=="today";$("#week").hidden=view!=="week";$("#pills").hidden=view!=="today";
+  document.querySelectorAll("[data-v]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===view));
+  document.querySelectorAll(".pill").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.d===sel));
+  $("#sub").textContent=isClass()?`Class ${who}`:`Lectures of ${who}`;
+  view==="today"?renderToday():renderWeek();
+}
+$("#who").innerHTML='<optgroup label="Class">'+classes.map(c=>`<option>${c}</option>`).join("")+'</optgroup><optgroup label="Teacher">'+teachers.map(t=>`<option>${t}</option>`).join("")+"</optgroup>";
+$("#pills").innerHTML=DAYS.map((d,i)=>`<button type="button" class="pill${i===todayIdx?" is-today":""}" data-d="${i}" aria-pressed="false">${d}</button>`).join("");
+$("#who").onchange=e=>{who=e.target.value;render()};
+$("#q").oninput=e=>{q=e.target.value.trim().toLowerCase();render()};
+document.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+document.querySelectorAll(".pill").forEach(b=>b.onclick=()=>{sel=+b.dataset.d;render()});
+$("#theme").onclick=()=>{const r=document.documentElement,cur=r.dataset.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");r.dataset.theme=cur==="dark"?"light":"dark"};
+render();setInterval(render,60000);
+</script>
+</body>
+</html>
